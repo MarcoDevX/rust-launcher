@@ -1,5 +1,5 @@
 
-name: Build 16Launcher - Sandy Bridge
+name: Build 16Launcher - Sandy Bridge Diagnostic
 
 on:
   workflow_dispatch:
@@ -44,12 +44,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Sandy Bridge DEB
+      - name: Verify Sandy Bridge target features
+        run: |
+          echo "===== Rust compiler ====="
+          rustc -Vv
+
+          echo
+          echo "===== Target features ====="
+          rustc --print cfg \
+            -C target-cpu=sandybridge \
+            -C target-feature=-avx2
+
+          if rustc --print cfg \
+            -C target-cpu=sandybridge \
+            -C target-feature=-avx2 | grep -qx 'target_feature="avx2"'; then
+            echo "ERROR: AVX2 sigue habilitado."
+            exit 1
+          fi
+
+          echo "OK: AVX2 no está habilitado globalmente."
+
+      - name: Build Sandy Bridge Diagnostic DEB
         env:
           RUSTFLAGS: "-C target-cpu=sandybridge -C target-feature=-avx2"
           CFLAGS: "-march=sandybridge -mtune=sandybridge"
           CXXFLAGS: "-march=sandybridge -mtune=sandybridge"
           VITE_API_BASE_URL: "https://api.16-launcher.ru"
+
+          # Diagnóstico: conservar símbolos y evitar optimizaciones que dificulten GDB.
+          CARGO_PROFILE_RELEASE_DEBUG: "2"
+          CARGO_PROFILE_RELEASE_STRIP: "none"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+
         run: |
           printf '%s\n' \
             '{"bundle":{"createUpdaterArtifacts":false}}' \
@@ -59,10 +85,10 @@ jobs:
             --bundles deb \
             --config local.conf.json
 
-      - name: Upload DEB package
+      - name: Upload diagnostic DEB
         uses: actions/upload-artifact@v4
         with:
-          name: 16Launcher-3.3.9-SandyBridge
+          name: 16Launcher-3.3.9-SandyBridge-DIAGNOSTIC
           path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 7
