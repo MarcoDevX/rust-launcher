@@ -1,0 +1,75 @@
+
+name: Build 16Launcher for Sandy Bridge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout 16Launcher 3.3.9
+        uses: actions/checkout@v4
+        with:
+          ref: v3.3.9
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl wget file libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libglib2.0-dev \
+            pkg-config \
+            libwayland-dev \
+            libxkbcommon-dev \
+            wayland-protocols
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure local build
+        run: |
+          cat > local.conf.json <<'EOF'
+          {
+            "bundle": {
+              "createUpdaterArtifacts": false
+            }
+          }
+          EOF
+
+      - name: Build for Intel Sandy Bridge
+        env:
+          RUSTFLAGS: "-C target-cpu=sandybridge -C target-feature=-avx2"
+          CFLAGS: "-march=sandybridge -mtune=sandybridge"
+          CXXFLAGS: "-march=sandybridge -mtune=sandybridge"
+          VITE_API_BASE_URL: "https://api.16-launcher.ru"
+        run: |
+          npm run tauri build -- \
+            --bundles deb \
+            --config local.conf.json
+
+      - name: Upload compatible DEB
+        uses: actions/upload-artifact@v4
+        with:
+          name: 16Launcher-3.3.9-SandyBridge
+          path: src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 7
